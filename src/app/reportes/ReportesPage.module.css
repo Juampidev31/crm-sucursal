@@ -150,3 +150,77 @@
   .reportLink:hover .reportCard,
   .reportLink:focus-visible .reportCard { transform: none; }
 }
+
+.altas {
+  margin-top: 24px;
+  padding: clamp(16px, 3vw, 32px);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--card-radius);
+  box-shadow: var(--shadow-surface);
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.altasHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.altasHeader h2 { margin: 0; }
+.altasHeader button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--action-primary);
+  background: var(--surface-sunken);
+  cursor: pointer;
+  font-weight: 600;
+}
+.altasHeader button:disabled { opacity: .6; cursor: wait; }
+.altas table { width: 100%; margin-top: 16px; border-collapse: collapse; }
+.altas th, .altas td { padding: 11px 4px; text-align: left; white-space: normal; }
+.altas thead th { font-size: 12px; color: var(--text-muted); }
+.altas tbody tr { border-top: 1px solid var(--border-subtle); }
+.altas tbody th { font-weight: 500; }
+.altas tbody th::first-letter { text-transform: uppercase; }
+.altas tr > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+.filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+.filtros label, .estados { display: grid; min-width: 0; gap: 6px; font-size: 12px; font-weight: 600; }
+.estados :global(.premium-select-trigger) { height: 40px; font-size: 12px; }
+.filtros select, .filtros input {
+  box-sizing: border-box;
+  height: 40px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 6px;
+  background: var(--surface-sunken);
+  color: var(--text-strong);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font: inherit;
+}
+.resumen + .altasHeader { margin-top: 24px; }
+.resumen { overflow-x: auto; }
+.resumen table { min-width: 460px; }
+.resumen tfoot { border-top: 2px solid var(--border-subtle); font-weight: 700; }
+.altas td.monto { white-space: nowrap; }
+.altasHeader h3 { margin: 0; font-size: 16px; }
+.paginacion { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.paginacion button:disabled { cursor: default; }
+.detalle { overflow-x: auto; }
+.detalle table { min-width: 610px; font-size: 13px; }
+.detalle td { overflow-wrap: anywhere; }
+.detalle td:first-child { min-width: 100px; }

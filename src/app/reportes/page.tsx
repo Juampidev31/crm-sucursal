@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { BarChart3, CreditCard, ChevronRight, UsersRound } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import UltimasAltas from './UltimasAltas';
 import styles from './ReportesPage.module.css';
 
 export default function ReportesHubPage() {
@@ -68,7 +69,7 @@ export default function ReportesHubPage() {
           </Link>
         ))}
       </div>
-
+      <UltimasAltas />
     </div>
   );
 }
