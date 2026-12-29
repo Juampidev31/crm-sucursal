@@ -3,10 +3,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { useRouter } from 'next/navigation';
+import { useFilter } from '@/context/FilterContext';
+import { useRegistros } from '@/features/registros/RegistrosProvider';
+import PaseMasivo from './PaseMasivo';
+import { cuilDeGestion } from '@/lib/pase-gestion';
+import { acuerdoSugeridoPorScore } from '@/lib/acuerdo-precios';
 import { useGestionDiaria } from '@/features/gestion-diaria/GestionDiariaProvider';
 import { useAnalistas } from '@/features/settings/SettingsProvider';
 import { GestionDiaria, GESTION_DIARIA_OPCIONES } from '@/types';
-import { formatDate, formatearCuil, sanitizarCuil } from '@/lib/utils';
+import { formatDate, formatearCuil, sanitizarCuil, parsePastedNumber } from '@/lib/utils';
 import { normalizePersonName } from '@/lib/normalize-person-name';
 import { NameNormalizationAction } from '@/components/NameNormalizationAction';
 import { PremiumSelect } from '@/components/PremiumSelect';
@@ -398,11 +404,13 @@ const initialForm: Partial<GestionDiaria> = {
 
 function CompactDailyActions({
   label,
+  pase,
   onEdit,
   onDelete,
   onComments,
 }: {
   label: string;
+  pase?: { bloqueo: string; abrir: () => void };
   onEdit: () => void;
   onDelete: () => void;
   onComments?: () => void;
@@ -443,7 +451,7 @@ function CompactDailyActions({
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const menuWidth = 190;
-    const menuHeight = (onComments ? 2 : 1) * 36 + 10;
+    const menuHeight = (1 + Number(!!onComments) + Number(!!pase)) * 36 + 14;
     const gap = 6;
     const left = Math.min(Math.max(8, rect.right - menuWidth), window.innerWidth - menuWidth - 8);
     const top = rect.bottom + menuHeight + gap <= window.innerHeight
@@ -477,6 +485,12 @@ function CompactDailyActions({
             aria-label={`Acciones para ${label}`}
             style={{ top: menuPosition.top, left: menuPosition.left }}
           >
+            {pase && (
+              <button type="button" role="menuitem" disabled={!!pase.bloqueo}
+                onClick={() => { setMenuPosition(null); pase.abrir(); }}>
+                <ClipboardList size={15} /><span>{pase.bloqueo || 'Pasar a Registros'}</span>
+              </button>
+            )}
             {onComments && (
               <button type="button" role="menuitem" onClick={() => { setMenuPosition(null); onComments(); }}>
                 <MessageSquare size={15} /><span>Comentarios</span>
@@ -685,6 +699,12 @@ function GestionListsMenu({ isAdmin, analyst, analystOptions }: { isAdmin: boole
 
 export default function GestionDiariaClient({ analistaInicial }: { analistaInicial: string }) {
   const { isAdmin } = useAuth();
+  const router = useRouter();
+  const { setPaseGestion } = useFilter();
+  const [comprobando, setComprobando] = useState(false);
+  const [errorPase, setErrorPase] = useState('');
+  const { registros: clientes, loading: cargandoClientes } = useRegistros();
+  const cuiles = useMemo(() => new Set(isAdmin ? clientes.map(r => cuilDeGestion(r.cuil)) : []), [clientes, isAdmin]);
   const { registros, loading: databaseLoading, applyChange, pushChange, pushBulkRefresh } = useGestionDiaria();
   const { nombres: configuredAnalystNames } = useAnalistas();
   const analistaNombres = useMemo(
@@ -710,6 +730,52 @@ export default function GestionDiariaClient({ analistaInicial }: { analistaInici
   const [incomePage, setIncomePage] = useState(1);
   const [incomePageSize, setIncomePageSize] = useState(50);
   const selectedAnalista = analista || analistaNombres[0] || '';
+  const porId = useMemo(() => new Map(registros.map(r => [r.id, r])), [registros]);
+  function datosPase(row: IncomeSheetRow) {
+    const origen = row.databaseId ? porId.get(row.databaseId) : undefined;
+    const puntaje = scoreFromText(row.score) ?? undefined;
+    const tipo = ['Apertura', 'Renovacion'].find(t => normalizeLookupValue(t) === normalizeLookupValue(row.tipoOperacion));
+    return {
+      cuil: cuilDeGestion(row.cuil), nombre: row.databaseId ? row.nombre : normalizePersonName(row.nombre),
+      analista: selectedAnalista, fecha: row.fecha || null, estado: '', puntaje,
+      acuerdo_precios: puntaje == null ? undefined : acuerdoSugeridoPorScore(puntaje) || undefined,
+      tipo_cliente: tipo, comentarios: row.comentarios,
+      monto: origen?.monto_otorgado ?? parsePastedNumber(row.montoOtorgado),
+      interes: origen?.interes_x_venta ?? parsePastedNumber(row.interesVenta),
+    };
+  }
+  function prepararPase(row: IncomeSheetRow) {
+    if (!isAdmin) return;
+    const cuil = cuilDeGestion(row.cuil);
+    const bloqueo = !cuil ? 'CUIL inválido o faltante' : cargandoClientes || comprobando ? 'Comprobando CUIL…'
+      : cuiles.has(cuil) ? 'Ya está en Registros' : '';
+    return {
+      bloqueo,
+      abrir: async () => {
+        if (bloqueo) return;
+        setErrorPase('');
+        setComprobando(true);
+        try {
+          const response = await fetch('/api/admin/pase-gestion', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ comprobar: true, cuil }),
+          });
+          const resultado = await response.json();
+          if (!response.ok || !resultado.disponible) {
+            setErrorPase(resultado.error || 'No se pudo verificar el CUIL.');
+            return;
+          }
+        } catch {
+          setErrorPase('No se pudo verificar el CUIL. Revisá la conexión.');
+          return;
+        } finally {
+          setComprobando(false);
+        }
+        setPaseGestion(datosPase(row));
+        router.push('/registros');
+      },
+    };
+  }
   const [incomeRows, setIncomeRows] = useState<IncomeSheetRow[]>([]);
   const [incomeLoading, setIncomeLoading] = useState(true);
   const [incomeError, setIncomeError] = useState('');
@@ -1102,6 +1168,9 @@ export default function GestionDiariaClient({ analistaInicial }: { analistaInici
               pushBulkRefresh();
             }}
           />
+          {isAdmin && <PaseMasivo key={selectedAnalista} filas={filtrados} cuiles={cuiles}
+            analista={selectedAnalista} preparar={datosPase}
+            ocupado={incomeLoading || databaseLoading || cargandoClientes || comprobando} />}
           <button type="button" className="daily-summary-button" onClick={abrirResumenMensual} disabled={incomeLoading || summaryMonths.length === 0}>
             <BarChart3 size={15} /> Resumen mensual
           </button>
@@ -1151,6 +1220,11 @@ export default function GestionDiariaClient({ analistaInicial }: { analistaInici
         </div>}
       </div>
 
+      {isAdmin && (errorPase || comprobando) && (
+        <div className="daily-sheet-warning" role="status">
+          {comprobando ? 'Comprobando CUIL en Registros…' : errorPase}
+        </div>
+      )}
       {incomeLoading || databaseLoading ? <DailyLoadingState kind="ingresos" label="Ingreso diario de ventas" /> : (
         <div className="daily-table-shell">
           {incomeError && (
@@ -1197,6 +1271,7 @@ export default function GestionDiariaClient({ analistaInicial }: { analistaInici
                   <td>
                     <CompactDailyActions
                       label={r.nombre}
+                      pase={prepararPase(r)}
                       onEdit={() => abrirEdicion(r)}
                       onComments={() => abrirComentarios(r)}
                       onDelete={() => abrirEliminar(r)}

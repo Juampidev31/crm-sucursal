@@ -66,6 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    void fetch('/api/admin/login', { method: 'DELETE', keepalive: true }).catch(() => {});
     clearSession();
     try { localStorage.removeItem('crm_simulated_analista'); } catch {}
     setSimulatedAnalistaState(null);

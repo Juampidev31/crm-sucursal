@@ -18,6 +18,7 @@ import { logAudit } from '@/lib/audit';
 import { corregirTildes } from '@/lib/correccion-tildes';
 import { ACUERDOS, acuerdoSugeridoPorScore, validarAcuerdoVsScore } from '@/lib/acuerdo-precios';
 import { requiereChequeoDuplicado } from '@/lib/duplicados';
+import { cuilDeGestion } from '@/lib/pase-gestion';
 import ModalPortal from '@/components/ModalPortal';
 import BitacoraModal from '@/components/BitacoraModal';
 import { TagBadge } from '@/components/EtiquetasSelector';
@@ -477,10 +478,24 @@ const WhatsappModal = memo(function WhatsappModal({
 
 // ── Modal: Registro ───────────────────────────────────────────────────────────
 
+async function guardarPase(payload: Omit<Partial<Registro>, 'telefono'> & { telefono: string | null }) {
+  try {
+    const response = await fetch('/api/admin/pase-gestion', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (!response.ok) return { data: null, error: { message: result.error || 'No se pudo pasar el registro.' } };
+    return { data: result as Registro, error: null };
+  } catch {
+    return { data: null, error: { message: 'No se pudo confirmar el pase. Verificá el CUIL en Registros.' } };
+  }
+}
+
 const RegistroModal = memo(function RegistroModal({
+  desdeGestion,
   isOpen, editingId, initialData, onClose, onSaved, onSavedWithRecordatorio, isAdmin,
 }: {
-  isOpen: boolean; editingId: string | null; initialData: Partial<Registro>;
+  isOpen: boolean; editingId: string | null; initialData: Partial<Registro>; desdeGestion: boolean;
   onClose: () => void; onSaved: (reg: Registro) => void;
   onSavedWithRecordatorio?: (registro: Registro) => void; isAdmin: boolean;
 }) {
@@ -658,9 +673,18 @@ const RegistroModal = memo(function RegistroModal({
 
   const guardar = async (bypassDupCheck = false) => {
     const errs = validarForm(form, isAdmin);
+    if (desdeGestion) {
+      if (!isAdmin || editingId || !cuilDeGestion(form.cuil) || form.cuil !== initialData.cuil) {
+        errs._ = 'No se puede realizar el pase. Revisá el CUIL y los permisos.';
+      } else if (allRegistros.some(r => cuilDeGestion(r.cuil) === form.cuil)) {
+        errs._ = 'Este CUIL ya está en Registros.';
+      }
+      if (!form.estado) errs.estado = 'Elegí el estado de destino';
+      if (!form.nombre?.trim()) errs.nombre = 'Requerido';
+    }
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
 
-    if (!bypassDupCheck && requiereChequeoDuplicado(editingId, form, initialData)) {
+    if (!desdeGestion && !bypassDupCheck && requiereChequeoDuplicado(editingId, form, initialData)) {
       const cuil = form.cuil?.trim() ?? '';
       const nombre = form.nombre?.trim() ?? '';
       let q1 = supabase.from('registros').select('id,nombre,cuil,estado').eq('cuil', cuil);
@@ -730,7 +754,9 @@ const RegistroModal = memo(function RegistroModal({
 
       if (action === 'send' && cleanTel) abrirWhatsApp(cleanTel);
     } else {
-      const { data: newReg, error } = await supabase.from('registros').insert(payload).select().single();
+      const { data: newReg, error } = desdeGestion
+        ? await guardarPase(payload)
+        : await supabase.from('registros').insert(payload).select().single();
       if (error) { setErrors({ _: error.message }); setSaving(false); return; }
       logAudit({ id_registro: (newReg as Registro).id, nombre: String(payload.nombre ?? ''), cuil: String(payload.cuil ?? ''), analista: String(payload.analista ?? ''), accion: 'Creación', campo_modificado: 'Nuevo registro', valor_nuevo: `${payload.nombre} | ${payload.estado} | $${payload.monto}` });
       onClose();
@@ -760,7 +786,8 @@ const RegistroModal = memo(function RegistroModal({
                 {editingId ? 'Editar' : 'Nuevo'} registro
               </h3>
               <p className={styles.editSubtitle}>
-                {editingId ? 'Modificá los datos del registro seleccionado' : 'Completá los campos para crear un nuevo registro'}
+                {desdeGestion ? 'Desde Gestión Diaria · Revisá los datos y elegí el estado' :
+                  editingId ? 'Modificá los datos del registro seleccionado' : 'Completá los campos para crear un nuevo registro'}
               </p>
             </div>
             <div className={styles.modalHeaderActions}>
@@ -801,7 +828,7 @@ const RegistroModal = memo(function RegistroModal({
           <div className={`modal-body ${styles.editBody}`}>
             <div className={styles.editGrid}>
               <Field label="CUIL *" error={errors.cuil}>
-                <input className="form-input" value={formatearCuil(form.cuil || '')} onChange={e => set('cuil', sanitizarCuil(e.target.value))} inputMode="numeric" autoFocus />
+                <input className="form-input" value={formatearCuil(form.cuil || '')} onChange={e => set('cuil', sanitizarCuil(e.target.value))} inputMode="numeric" readOnly={desdeGestion} autoFocus={!desdeGestion} />
               </Field>
               <Field label="Nombre *" error={errors.nombre}>
                 <input
@@ -1376,6 +1403,7 @@ export default function RegistrosPage() {
   const {
     filters, setFilter, toggleEtiqueta, limpiarFiltros, hayFiltros,
     isCreationModalOpen, setIsCreationModalOpen,
+    paseGestion, setPaseGestion,
     pageSize, setPageSize,
     currentPage, setCurrentPage,
     showFilters, setShowFilters,
@@ -1404,6 +1432,8 @@ export default function RegistrosPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [modalInitialData, setModalInitialData] = useState<Partial<Registro>>(initialForm);
+  const borradorGestion = useMemo(() => isAdmin && paseGestion
+    ? { ...initialForm, ...paseGestion } : null, [isAdmin, paseGestion]);
 
   const [deleteTarget, setDeleteTarget] = useState<Registro | null>(null);
   const [whatsappTarget, setWhatsappTarget] = useState<Registro | null>(null);
@@ -2558,8 +2588,10 @@ export default function RegistrosPage() {
 
       {/* Modals */}
       <RegistroModal
-        isOpen={modalOpen} editingId={editingId} initialData={modalInitialData}
-        isAdmin={isAdmin} onClose={() => setModalOpen(false)}
+        key={borradorGestion ? 'gestion' : 'registro'}
+        isOpen={modalOpen || !!borradorGestion} desdeGestion={!!borradorGestion}
+        editingId={borradorGestion ? null : editingId} initialData={borradorGestion ?? modalInitialData}
+        isAdmin={isAdmin} onClose={() => borradorGestion ? setPaseGestion(null) : setModalOpen(false)}
         onSaved={handleSaved} onSavedWithRecordatorio={handleSavedWithRecordatorio}
       />
       <ComentariosModal registro={comentariosTarget} onClose={handleComentariosClose} />

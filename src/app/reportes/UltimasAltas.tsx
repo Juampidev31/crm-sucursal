@@ -49,12 +49,13 @@ function normalizarEstado(valor?: string | null) {
 
 async function cargarAltas(signal: AbortSignal) {
   const filas: Alta[] = [];
+  const revertidas = new Set<string>();
   const lote = 500;
   for (let inicio = 0; ; inicio += lote) {
     const { data, error } = await supabase.from('auditoria')
-      .select('id,id_registro,fecha_hora,analista,valor_nuevo,nombre')
-      .eq('accion', 'Creación')
-      .eq('campo_modificado', 'Nuevo registro')
+      .select('id,id_registro,fecha_hora,analista,valor_nuevo,nombre,accion,campo_modificado,valor_anterior')
+      .in('accion', ['Creación', 'Eliminación'])
+      .in('campo_modificado', ['Nuevo registro', 'Pase masivo revertido'])
       .not('fecha_hora', 'is', null)
       .order('fecha_hora', { ascending: false })
       .order('id', { ascending: false })
@@ -62,6 +63,10 @@ async function cargarAltas(signal: AbortSignal) {
       .abortSignal(signal);
     if (error) throw error;
     for (const row of data) {
+      if (row.accion === 'Eliminación' && row.campo_modificado === 'Pase masivo revertido') {
+        revertidas.add(row.id_registro + '/' + row.valor_anterior);
+      }
+      if (row.accion !== 'Creación' || row.campo_modificado !== 'Nuevo registro') continue;
       // El formulario guarda "nombre | estado inicial | $monto". El nombre puede contener barras.
       const campos = (row.valor_nuevo ?? '').split('|');
       const estado = campos.length >= 3 ? campos.at(-2) : '';
@@ -74,7 +79,7 @@ async function cargarAltas(signal: AbortSignal) {
         estado: normalizarEstado(estado),
       });
     }
-    if (data.length < lote) return filas;
+    if (data.length < lote) return filas.filter(a => !revertidas.has(a.registroId + '/' + a.fecha));
   }
 }
 

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react';
+import type { Registro } from '@/types';
 
 export const ESTADOS = [
   'proyeccion', 'venta', 'en seguimiento', 'score bajo',
@@ -48,6 +49,8 @@ const initialState: FilterState = {
 };
 
 interface FilterCtx {
+  paseGestion: Partial<Registro> | null;
+  setPaseGestion: (datos: Partial<Registro> | null) => void;
   filters: FilterState;
   setFilter: (key: keyof FilterState, value: FilterState[keyof FilterState]) => void;
   toggleEstado: (estado: string) => void;
@@ -68,6 +71,7 @@ interface FilterCtx {
 export const FilterContext = createContext<FilterCtx | null>(null);
 
 export function FilterProvider({ children }: { children: React.ReactNode }) {
+  const [paseGestion, setPaseGestion] = useState<Partial<Registro> | null>(null);
   const [filters, setFilters] = useState<FilterState>(initialState);
   const [isCreationModalOpen, setIsCreationModalOpen] = useState(false);
   const [pageSize, setPageSize] = useState(50);
@@ -123,6 +127,7 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <FilterContext.Provider value={{
+      paseGestion, setPaseGestion,
       filters, setFilter, toggleEstado, toggleAcuerdoPrecios, toggleEtiqueta, limpiarFiltros, hayFiltros,
       isCreationModalOpen, setIsCreationModalOpen,
       pageSize, setPageSize,
