@@ -69,7 +69,7 @@ export default function ReportesHubPage() {
           </Link>
         ))}
       </div>
-      <UltimasAltas />
+      {isAdmin && <UltimasAltas />}
     </div>
   );
 }
