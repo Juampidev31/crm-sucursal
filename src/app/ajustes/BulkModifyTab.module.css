@@ -1930,3 +1930,17 @@
     width: 100%;
   }
 }
+
+.estadoControles, .estadoControles > div, .estadoControles label, .estadoTabla label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.estadoControles { justify-content: space-between; flex-wrap: wrap; margin: 20px 0 12px; font-size: 13px; }
+.estadoControles input, .estadoTabla input { width: 16px; height: 16px; accent-color: var(--action-primary); flex: none; }
+.estadoTabla { overflow: auto; max-height: 46vh; border: 1px solid var(--border-subtle); border-radius: 10px; }
+.estadoTabla table { width: 100%; border-collapse: collapse; min-width: 620px; text-align: left; font-size: 13px; }
+.estadoTabla th, .estadoTabla td { padding: 10px; border-bottom: 1px solid var(--border-subtle); }
+.estadoTabla th { position: sticky; top: 0; background: var(--surface-sunken); }
+.estadoTabla tr:has(input:disabled) { color: var(--text-muted); background: var(--surface-sunken); }
+.scoreAdvancedGrid > label select { margin-top: 8px; width: 100%; }

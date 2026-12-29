@@ -18,6 +18,8 @@ import {
 import { parsePastedText, normalizeCuil, ParsedRow } from '@/lib/verificador-utils';
 import { ACUERDOS } from '@/lib/acuerdo-precios';
 import styles from './BulkModifyTab.module.css';
+import CambioEstadoScore from './CambioEstadoScore';
+import type { FilaScore } from '@/lib/estado-score';
 
 // Combo editable buscable: al hacer foco muestra TODAS las opciones; filtra al tipear
 // y permite ingresar un valor nuevo (texto libre).
@@ -1186,7 +1188,10 @@ export default function BulkModifyTab({ mode }: { mode: 'corrector' | 'bulk' | '
   const [campos, setCampos] = useState<CamposAModificar>(EMPTY_CAMPOS);
   const [previewCount, setPreviewCount] = useState(0);
   const [previewIds, setPreviewIds] = useState<Set<string>>(new Set());
-  const [step, setStep] = useState<'filter' | 'confirm' | 'done'>('filter');
+  const [step, setStep] = useState<'filter' | 'confirm' | 'done' | 'estados'>('filter');
+  const [destino, setDestino] = useState('');
+  const [filasEstado, setFilasEstado] = useState<FilaScore[]>([]);
+  const [buscando, setBuscando] = useState(false);
   const [updating, setUpdating] = useState(false);
   // Un campo cuenta como modificacion cuando tiene valor, con la MISMA semantica que
   // aplicarModificaciones: '' = no modificar, SIN_ESPECIFICAR = borrado explicito,
@@ -2329,18 +2334,25 @@ const variantesLocalidadConDuplicados = useMemo(() => {
 
 
   const previewRecords = useCallback(async () => {
+    if (filtros.scoreMin && filtros.scoreMax && Number(filtros.scoreMin) > Number(filtros.scoreMax)) {
+      setToast({ message: 'El score mínimo supera al máximo.', type: 'error' });
+      return;
+    }
+    if (filtros.fechaDesde && filtros.fechaHasta && filtros.fechaDesde > filtros.fechaHasta) {
+      setToast({ message: 'Revisá el rango de fechas.', type: 'error' });
+      return;
+    }
     const buildQuery = (conCount = false) => {
       // `.order('id')` no es cosmético: esta consulta se pagina con `.range()` y
       // sin ORDER BY el subconjunto que devuelve cada página es indefinido. Como
       // los ids se acumulan en un Set, el síntoma no serían duplicados visibles
       // sino filas OMITIDAS: `previewCount` quedaría por debajo del real y la
       // modificación masiva se aplicaría a menos registros de los previstos.
-      // Aquí el orden no tiene ningún significado funcional (sólo se recogen
-      // ids), así que la PK sola alcanza y es el orden determinista más barato.
-      let q = supabase
-        .from('registros')
-        .select('id', conCount ? { count: 'exact' } : undefined)
-        .order('id', { ascending: true });
+      const opciones = conCount ? { count: 'exact' as const } : undefined;
+      const tabla = supabase.from('registros');
+      let q = (destino
+        ? tabla.select('id,nombre,analista,fecha,puntaje,estado,updated_at', opciones)
+        : tabla.select('id', opciones)).order('id', { ascending: true });
       q = applyChipFilter(q, 'estado', filtros.estados);
       q = applyChipFilter(q, 'analista', filtros.analistas);
       q = applyChipFilter(q, 'acuerdo_precios', filtros.acuerdoPrecios);
@@ -2370,13 +2382,20 @@ const variantesLocalidadConDuplicados = useMemo(() => {
     // hace que las páginas paralelas no se pisen ni se omitan entre sí.
     const PAGE = 1000;
     const ids = new Set<string>();
+    const filas: FilaScore[] = [];
+    function agregarPagina(datos: ({ id: string } | FilaScore)[]) {
+      for (const r of datos) {
+        ids.add(r.id);
+        if ('estado' in r) filas.push(r);
+      }
+    }
 
     const primera = await buildQuery(true).range(0, PAGE - 1);
     if (primera.error) {
       setToast({ message: `Error: ${primera.error.message}`, type: 'error' });
       return;
     }
-    for (const r of primera.data ?? []) ids.add(r.id);
+    agregarPagina(primera.data ?? []);
 
     const total = primera.count ?? (primera.data?.length ?? 0);
     if (total > PAGE) {
@@ -2390,14 +2409,23 @@ const variantesLocalidadConDuplicados = useMemo(() => {
           setToast({ message: `Error: ${pagina.error.message}`, type: 'error' });
           return;
         }
-        for (const r of pagina.data ?? []) ids.add(r.id);
+        agregarPagina(pagina.data ?? []);
       }
     }
 
+    if (destino) {
+      if (total !== ids.size || filas.length !== total) {
+        setToast({ message: 'Los resultados cambiaron. Volvé a buscar.', type: 'error' });
+        return;
+      }
+      setFilasEstado(filas.sort((a, b) => (b.fecha ?? '').localeCompare(a.fecha ?? '')));
+      setStep('estados');
+      return;
+    }
     setPreviewIds(ids);
     setPreviewCount(ids.size);
     setStep('confirm');
-  }, [filtros]);
+  }, [filtros, destino]);
 
   const [undoState, setUndoState] = useState<{ id: string; updates: Record<string, unknown> }[] | null>(null);
   const [undoing, setUndoing] = useState(false);
@@ -3181,15 +3209,15 @@ const variantesLocalidadConDuplicados = useMemo(() => {
               <div className={styles.scorePageIcon}><Filter size={20} /></div>
               <div>
                 <h2 className={styles.scorePageTitle}>Calificación por Score</h2>
-                <p className={styles.scorePageSubtitle}>Filtrá registros por puntaje o redistribuilos entre analistas.</p>
+                <p className={styles.scorePageSubtitle}>Cambiá estados en lote, asigná calificaciones o redistribuí registros entre analistas.</p>
               </div>
             </div>
 
             <div className={styles.scoreGrid}>
-            <div className={styles.scoreCard}>
+            <fieldset className={styles.scoreCard} disabled={buscando}>
                <h4 className={styles.scoreCardTitle}>
                  <span className={styles.scoreStepBadge}>1</span>
-                 Definir Rango de Score
+                 Filtrar y cambiar estado
                </h4>
                
                <div className={[styles["uDisplayGrid"], styles["uGridTemplateColumns1fr-1fr"], styles["uGap32px"], styles["uMarginBottom32px"]].join(' ')}>
@@ -3203,6 +3231,29 @@ const variantesLocalidadConDuplicados = useMemo(() => {
                  </div>
                </div>
 
+               <div className={styles.scoreAdvancedGrid}>
+                 <label className={styles.label}>Estado actual
+                   <select className="form-select" value={filtros.estados[0] || ''} onChange={e => {
+                     const valor = e.target.value;
+                     setFiltros(p => ({ ...p, estados: valor ? [valor] : [] }));
+                     if (valor === destino) setDestino('');
+                   }}>
+                     <option value="">Todos</option>
+                     {ESTADOS.map(e => <option key={e} value={e}>{STATUS_LABEL[e] ?? e}</option>)}
+                   </select>
+                 </label>
+                 <label className={styles.label}>Nuevo estado
+                   <select className="form-select" value={destino} onChange={e => setDestino(e.target.value)}>
+                     <option value="">Sin cambio</option>
+                     {ESTADOS.map(e => <option key={e} value={e} disabled={e === filtros.estados[0]}>{STATUS_LABEL[e] ?? e}</option>)}
+                   </select>
+                 </label>
+               </div>
+               {destino && <p className={styles.scorePageSubtitle}>
+                 {!filtros.estados.length ? 'Elegí el estado actual para cambiarlo en lote.' :
+                   destino === 'score bajo' ? 'Solo se podrán seleccionar registros con score de 0 a 549.' :
+                   'Vas a poder revisar la selección antes de modificar el estado.'}
+               </p>}
                <div className={[styles["uMarginTop24px"], styles["uPaddingBottom24px"]].join(' ')}>
                  <button onClick={() => setShowAdvancedFilters(!showAdvancedFilters)} className={styles.scoreAdvancedButton}>
                    {showAdvancedFilters ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -3213,13 +3264,6 @@ const variantesLocalidadConDuplicados = useMemo(() => {
                {showAdvancedFilters && (
                   <div className={[styles["uMarginTop8px"], styles["uMarginBottom32px"], styles["uPaddingTop32px"], styles["uBorderTop1px-solid-border-subtle"]].join(' ')}>
                     <div className={[styles["uDisplayGrid"], styles["uGridTemplateColumns1fr-1fr"], styles["uGap24px"], styles["uTextAlignLeft"]].join(' ')}>
-                      <div>
-                        <label className={styles.label}>Estado</label>
-                        <select className={["form-select", styles["uBackgroundSurface-sunken"], styles["uFontSize12px"], styles["uPadding10px"]].filter(Boolean).join(' ')} value={filtros.estados[0] || ''} onChange={e => setFiltros(p => ({ ...p, estados: e.target.value ? [e.target.value] : [] }))} >
-                          <option value="">Todos</option>
-                          {ESTADOS.map(e => <option key={e} value={e}>{STATUS_LABEL[e] ?? e}</option>)}
-                        </select>
-                      </div>
                       <div>
                         <label className={styles.label}>Analista</label>
                         <select className={["form-select", styles["uBackgroundSurface-sunken"], styles["uFontSize12px"], styles["uPadding10px"]].filter(Boolean).join(' ')} value={filtros.analistas[0] || ''} onChange={e => setFiltros(p => ({ ...p, analistas: e.target.value ? [e.target.value] : [] }))} >
@@ -3241,14 +3285,19 @@ const variantesLocalidadConDuplicados = useMemo(() => {
 
                <div className={[styles["uDisplayFlex"], styles["uJustifyContentCenter"], styles["uMarginTop16px"]].join(' ')}>
                  <button
-                   onClick={previewRecords}
-                   disabled={!filtros.scoreMin && !filtros.scoreMax && filtros.estados.length === 0 && filtros.analistas.length === 0 && !filtros.fechaDesde && !filtros.fechaHasta}
+                   onClick={async () => {
+                     setBuscando(true);
+                     try { await previewRecords(); }
+                     catch { setToast({ message: 'No se pudo completar la búsqueda.', type: 'error' }); }
+                     finally { setBuscando(false); }
+                   }}
+                   disabled={destino ? !filtros.estados.length : !filtros.scoreMin && !filtros.scoreMax && filtros.estados.length === 0 && filtros.analistas.length === 0 && !filtros.fechaDesde && !filtros.fechaHasta}
                    className={styles.scoreSearchButton}
                  >
-                   BUSCAR REGISTROS
+                   {buscando ? 'Buscando…' : destino ? 'Revisar cambio de estado' : 'Buscar registros'}
                  </button>
                </div>
-            </div>
+            </fieldset>
 
             {/* ── REASIGNAR REGISTROS ENTRE ANALISTAS (columna al lado del filtro) ── */}
             <div className={`${styles.scoreCard} ${styles.scoreReassignCard}`}>
@@ -3472,6 +3521,10 @@ const variantesLocalidadConDuplicados = useMemo(() => {
           </div>
         )}
 
+        {mode === 'bulk' && step === 'estados' && (
+          <CambioEstadoScore filas={filasEstado} origen={filtros.estados[0]} destino={destino}
+            volver={() => { setFilasEstado([]); setStep('filter'); }} />
+        )}
         {mode === 'bulk' && step === 'confirm' && (
           <div className={styles.scoreConfirm}>
             <div className={styles.scoreResultSummary}>

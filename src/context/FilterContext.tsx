@@ -1,12 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import type { Registro } from '@/types';
 
-export const ESTADOS = [
-  'proyeccion', 'venta', 'en seguimiento', 'score bajo',
-  'afectaciones', 'derivado / aprobado cc', 'derivado / rechazado cc'
-];
+export { ESTADOS } from '@/lib/estado-score';
 
 interface FilterState {
   search: string;
@@ -72,15 +69,25 @@ export const FilterContext = createContext<FilterCtx | null>(null);
 
 export function FilterProvider({ children }: { children: React.ReactNode }) {
   const [paseGestion, setPaseGestion] = useState<Partial<Registro> | null>(null);
-  const [filters, setFilters] = useState<FilterState>(initialState);
+  const [filters, updateFilters] = useState<FilterState>(initialState);
   const [isCreationModalOpen, setIsCreationModalOpen] = useState(false);
-  const [pageSize, setPageSize] = useState(50);
+  const [pageSize, updatePageSize] = useState(50);
   const [currentPage, setCurrentPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
 
+  const setFilters = useCallback((next: React.SetStateAction<FilterState>) => {
+    updateFilters(next);
+    setCurrentPage(1);
+  }, []);
+
+  const setPageSize = useCallback((size: number) => {
+    updatePageSize(size);
+    setCurrentPage(1);
+  }, []);
+
   const setFilter = useCallback(<K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setFilters(prev => ({ ...prev, [key]: value }));
-  }, []);
+  }, [setFilters]);
 
   const toggleEstado = useCallback((estado: string) => {
     setFilters(prev => {
@@ -88,25 +95,25 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
       // Filtrar por estado desde la tabla normal nunca activa el modo revisión (muestra todos)
       return { ...prev, revisionMode: false, estados: cur.includes(estado) ? cur.filter(e => e !== estado) : [...cur, estado] };
     });
-  }, []);
+  }, [setFilters]);
 
   const toggleAcuerdoPrecios = useCallback((acuerdo: string) => {
     setFilters(prev => {
       const cur = prev.acuerdoPrecios;
       return { ...prev, acuerdoPrecios: cur.includes(acuerdo) ? cur.filter(a => a !== acuerdo) : [...cur, acuerdo] };
     });
-  }, []);
+  }, [setFilters]);
 
   const toggleEtiqueta = useCallback((etiqueta: string) => {
     setFilters(prev => {
       const cur = prev.etiquetas;
       return { ...prev, etiquetas: cur.includes(etiqueta) ? cur.filter(t => t !== etiqueta) : [...cur, etiqueta] };
     });
-  }, []);
+  }, [setFilters]);
 
   const limpiarFiltros = useCallback(() => {
     setFilters(initialState);
-  }, []);
+  }, [setFilters]);
 
   const hayFiltros = useMemo(() => {
     return Object.entries(filters).some(([k, v]) => {
@@ -119,11 +126,6 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
       return v !== '';
     });
   }, [filters]);
-
-  // Reset page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [filters, pageSize]);
 
   return (
     <FilterContext.Provider value={{
