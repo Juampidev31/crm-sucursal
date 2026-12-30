@@ -3,6 +3,7 @@ import { useRegistros } from '@/features/registros/RegistrosProvider';
 import { LOTE_ESTADOS, motivoExclusion, type FilaScore } from '@/lib/estado-score';
 import { formatDate, STATUS_LABEL } from '@/lib/utils';
 import styles from './BulkModifyTab.module.css';
+import RevisionDuplicadosScore from './RevisionDuplicadosScore';
 
 type Version = Pick<FilaScore, 'id' | 'updated_at'>;
 type Resultado = { cambios: Version[]; omitidos: number; pendientes: number; sinAuditoria: number; deshecho: boolean };
@@ -18,20 +19,20 @@ export default function CambioEstadoScore({ filas, origen, destino, volver }: Pr
   const [progreso, setProgreso] = useState(0);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [error, setError] = useState('');
+  const [revisando, setRevisando] = useState(false);
   const inicio = pagina * porPagina;
   const elegidas = aptas.filter(r => seleccion.has(r.id));
   const excluidas = filas.length - aptas.length;
   const desde = STATUS_LABEL[origen] ?? origen;
   const hasta = STATUS_LABEL[destino] ?? destino;
 
-  async function aplicar(deshacer: boolean) {
-    const objetivo = deshacer ? resultado?.cambios : elegidas;
+  async function aplicar(deshacer: boolean, confirmadas?: Set<string>) {
+    const objetivo = deshacer ? resultado?.cambios : elegidas.filter(r => confirmadas?.has(r.id));
     if (!objetivo?.length || procesando) return;
     const nuevo = deshacer ? origen : destino;
     const anterior = deshacer ? destino : origen;
-    const mensaje = (deshacer ? '¿Deshacer el cambio de ' : '¿Cambiar ') + objetivo.length +
-      ' registros de ' + STATUS_LABEL[anterior] + ' a ' + STATUS_LABEL[nuevo] + '?';
-    if (!window.confirm(mensaje)) return;
+    if (deshacer && !window.confirm('¿Deshacer el cambio de ' + objetivo.length +
+      ' registros de ' + STATUS_LABEL[anterior] + ' a ' + STATUS_LABEL[nuevo] + '?')) return;
     setProcesando(true);
     setProgreso(0);
     setError('');
@@ -124,11 +125,18 @@ export default function CambioEstadoScore({ filas, origen, destino, volver }: Pr
         <div className={styles.scoreConfirmActions}>
           <button disabled={procesando} className={styles.scoreBackButton} onClick={volver}>{resultado ? 'Volver a filtros' : 'Atrás'}</button>
           {!resultado && <button disabled={procesando || !seleccion.size} className={styles.scoreApplyButton}
-            onClick={() => aplicar(false)}>Cambiar estado ({seleccion.size})</button>}
+            onClick={() => setRevisando(true)}>Revisar duplicados ({seleccion.size})</button>}
           {resultado && !resultado.deshecho && !!resultado.cambios.length &&
             <button disabled={procesando} className={styles.scoreApplyButton} onClick={() => aplicar(true)}>Deshacer último cambio</button>}
         </div>
       </div>
+      {revisando && <RevisionDuplicadosScore elegidas={elegidas} desde={desde} hasta={hasta}
+        cancelar={() => setRevisando(false)}
+        confirmar={ids => {
+          setRevisando(false);
+          setSeleccion(ids);
+          void aplicar(false, ids);
+        }} />}
     </section>
   );
 }

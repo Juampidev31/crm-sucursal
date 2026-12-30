@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { clasificarPase, cuilDeGestion, enRangoScore, patronCuil, TAMANO_LOTE } from '../src/lib/pase-gestion.ts';
+import { clasificarPase, cuilDeGestion, enRangoScore, patronCuil, revisarCuiles, TAMANO_LOTE } from '../src/lib/pase-gestion.ts';
 
 const require = createRequire(import.meta.url);
 const { NextRequest } = require('next/server');
@@ -41,6 +41,23 @@ test('el CUIL admite separadores sin truncar ni confundir identidades', () => {
   }
   assert.ok(!patron.test(cuil + '0'));
   assert.ok(!patron.test('20123456780'));
+});
+
+test('revisión por CUIL incluye coincidencias externas, agrupa por cantidad y no agrega seleccionados', () => {
+  const registros = [
+    '20-12345678-9', '20123456789', '20 12345678 9',
+    '27123456780', '27-12.345.678-0',
+    ...Array(5).fill('20333333333'), '20444444444', '20444444444',
+    '20555555555', null, '', '00000000000',
+  ].map((cuil, id) => ({ cuil, id: String(id) }));
+  const ids = new Set(['0', '1', '3', '7', '12', '13', '14', '15']);
+  const { repetidos, sinCuil, cantidades } = revisarCuiles(registros, ids);
+  assert.deepEqual(repetidos.map(g => g.filas.length), [5, 3, 2]);
+  assert.deepEqual(repetidos[1].filas.map(f => f.id), ['0', '1', '2']);
+  assert.deepEqual([...cantidades], [[5, 1], [3, 1], [2, 1]]);
+  assert.deepEqual(sinCuil.map(r => r.id), ['13', '14', '15']);
+  assert.equal(ids.has('2'), false);
+  assert.equal(revisarCuiles(registros, new Set(['12'])).repetidos.length, 0);
 });
 
 test('score en pase masivo incluye los extremos y omite faltantes al filtrar', () => {
